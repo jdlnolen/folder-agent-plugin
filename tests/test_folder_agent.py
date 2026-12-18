@@ -427,6 +427,25 @@ class CodexInventoryTests(unittest.TestCase):
         self.row=[]
         self.assertEqual(self.check()['status'],'unknown')
 
+    def test_total_preflight_budget_exhaustion_is_unknown(self):
+        with patch.object(self.module, "codex_ce_installation", return_value=("3.39.0", self.root)), patch.object(self.module.time, "monotonic", side_effect=[0, self.module.CE_CHECK_BUDGET]):
+            result = self.module.check_ce("codex")
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["error_kind"], "preflight_timeout")
+
+    def test_unsupported_host_rejects_before_spawning(self):
+        with patch.object(self.module.os, "name", "nt"), patch.object(self.module.subprocess, "Popen") as launch:
+            with self.assertRaisesRegex(OSError, "POSIX"):
+                self.module.read_codex_config(self.module.time.monotonic() + 60)
+        launch.assert_not_called()
+
+    def test_hook_budgets_leave_time_for_preflight_cleanup(self):
+        plugin_root = SCRIPT.parents[3]
+        for file in ("codex.json", "hooks.json"):
+            data = json.loads((plugin_root / "hooks" / file).read_text())
+            timeout = data["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"]
+            self.assertGreaterEqual(timeout, self.module.CE_CHECK_BUDGET + 15)
+
     def test_timeout_remains_unknown_and_classified(self):
         r=self.check(timeout=True);self.assertEqual(r['status'],'unknown');self.assertEqual(r['error_kind'],'inventory_timeout');self.assertLessEqual(r['timeout_seconds'],30)
 

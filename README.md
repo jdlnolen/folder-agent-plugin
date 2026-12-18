@@ -12,7 +12,7 @@ change memory settings.
 
 ## Install
 
-Requires Python 3.11+ and Git. Authenticated GitHub CLI (`gh`) is required for the Compound Engineering check. The Folder Agent version check also supports anonymous public GitHub requests.
+Requires Python 3.11+ and Git. The Codex CE process supervisor requires a POSIX-compatible host, such as macOS or Linux (including WSL). Native Windows supervision is unsupported. Authenticated GitHub CLI (`gh`) is required for the Compound Engineering check. The Folder Agent version check also supports anonymous public GitHub requests.
 
 ```bash
 codex plugin marketplace add jdlnolen/folder-agent-plugin --ref main
@@ -140,7 +140,7 @@ links. Semantic task changes,
 ignored files, external systems, and evidence accuracy remain agent responsibilities.
 The gate permits only one automatic continuation per turn.
 
-For Codex, the CE checker reads effective client configuration through the bounded `config/read` protocol, including project and managed layers. It requires one enabled CE registration, queries only its official marketplace, and compares the versioned installed cache against the pinned official Git blobs. The source checkout or install marker alone cannot establish freshness. Configuration and inventory have separate15-second limits; GitHub calls retain8-second limits and pin github.com. Modified, missing or extra active files do not pass (only ordinary .pyc bytecode directly inside __pycache__ is excluded); unsupported state remains unknown.
+For Codex, the CE checker reads effective client configuration through the bounded `config/read` protocol, including project and managed layers. It requires one enabled CE registration, queries only its official marketplace, and compares the versioned installed cache against the pinned official Git blobs. The source checkout or install marker alone cannot establish freshness. Configuration and inventory each have at most 15 seconds; GitHub calls each have at most 8 seconds and pin github.com. A 60-second aggregate preflight budget limits the remaining time for each operation and traversal, with a 75-second host hook timeout for cleanup and response delivery. Modified, missing or extra active files do not pass (only ordinary .pyc bytecode directly inside __pycache__ is excluded); unsupported state remains unknown.
 
 For Claude, the CE checker compares the installed manifest version and recorded revision
 with the official upstream `main` commit and manifest. It returns `current`,

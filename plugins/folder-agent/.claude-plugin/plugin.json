@@ -1,6 +1,6 @@
 {
   "name": "folder-agent",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Focused task context, durable project knowledge, and verified fresh-chat handoffs.",
   "author": {
     "name": "jdlnolen"

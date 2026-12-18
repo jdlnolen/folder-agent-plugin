@@ -11,7 +11,7 @@
       "name": "folder-agent",
       "source": "./plugins/folder-agent",
       "description": "Focused task context, durable project knowledge, and verified fresh-chat handoffs.",
-      "version": "0.1.4"
+      "version": "0.1.5"
     }
   ]
 }

@@ -28,7 +28,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/folder-agent/scripts/folder_agent.py\" hook --client claude",
-            "timeout": 35
+            "timeout": 75
           }
         ]
       }

@@ -160,6 +160,7 @@ Do not promote every workaround, raw transcript, or stale result to a rule.
 
 Resolve `scripts/folder_agent.py` relative to this SKILL.md. Requires Python
 3.11+, Git for whole-worktree freshness, and authenticated `gh` for CE checks.
+Codex CE process supervision requires a POSIX-compatible environment (macOS, Linux or WSL); native Windows supervision returns unknown before launching the app-server. A 60-second preflight budget limits the time available for the component checks.
 All commands emit JSON. Replace example paths and session IDs with actual ones.
 
 ```bash

@@ -18,6 +18,8 @@ import tomllib
 import uuid
 from urllib.request import Request, urlopen
 
+CE_CHECK_BUDGET = 60
+
 MARKER = "<!-- folder-agent:start -->"
 RULE = """Use one focused task per chat. Read AGENTS.md, .folder-agent/config.json,
 then only the task's relevant context. Keep verified knowledge in project files.
@@ -342,19 +344,33 @@ def check_latest(plugin_root=None):
     return result
 
 
-def read_codex_config():
+class PreflightTimeout(TimeoutError):
+    """The complete Compound Engineering check ran out of time."""
+
+
+def remaining_time(deadline, cap):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise PreflightTimeout("Compound Engineering preflight exceeded its total time budget")
+    return min(remaining, cap)
+
+
+def read_codex_config(deadline):
     """Read merged client state, including project and managed configuration layers."""
+    if os.name != "posix":
+        raise OSError("Codex Compound Engineering checks require a POSIX-compatible host")
+    # Leave four seconds for the two bounded process-group cleanup waits.
+    config_deadline = time.monotonic() + remaining_time(deadline - 4, 15)
     process = subprocess.Popen(["codex", "app-server", "--stdio"], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                start_new_session=True)
-    deadline = time.monotonic() + 15
     buffer = b""
     def send(value):
         process.stdin.write(json.dumps(value).encode() + b"\n")
         process.stdin.flush()
     def receive(wanted):
         nonlocal buffer
-        while time.monotonic() < deadline:
+        while time.monotonic() < config_deadline:
             while b"\n" in buffer:
                 line, buffer = buffer.split(b"\n", 1)
                 value = json.loads(line)
@@ -362,7 +378,7 @@ def read_codex_config():
                     if "error" in value or "result" not in value:
                         raise ValueError("Codex configuration API is unavailable")
                     return value["result"]
-            ready, _, _ = select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))
+            ready, _, _ = select.select([process.stdout], [], [], max(0, config_deadline - time.monotonic()))
             if ready:
                 block = os.read(process.stdout.fileno(), 65536)
                 if not block:
@@ -370,9 +386,9 @@ def read_codex_config():
                 buffer += block
                 if len(buffer) > 2 * 1024 * 1024:
                     raise ValueError("Codex configuration response exceeds cap")
-        raise TimeoutError("Codex configuration API timed out after15 seconds")
+        raise TimeoutError("Codex configuration API timed out")
     try:
-        send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "folder-agent-check", "version": "0.1.3"}}})
+        send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "folder-agent-check", "version": "0.1.5"}}})
         receive(1)
         send({"method": "initialized"})
         send({"id": 2, "method": "config/read", "params": {"cwd": str(Path.cwd()), "includeLayers": False}})
@@ -394,9 +410,9 @@ def read_codex_config():
         process.stdout.close()
 
 
-def codex_ce_installation(home):
+def codex_ce_installation(home, deadline):
     """Select one enabled registration globally before querying its marketplace."""
-    settings = read_codex_config()
+    settings = read_codex_config(deadline)
     registrations = []
     for key, value in settings.get("plugins", {}).items():
         if key.split("@", 1)[0] != "compound-engineering":
@@ -415,7 +431,7 @@ def codex_ce_installation(home):
     official = "https://github.com/everyinc/compound-engineering-plugin"
     if not isinstance(market, dict) or not isinstance(market.get("source"), str) or market["source"].removesuffix(".git").lower() != official:
         raise ValueError("Compound Engineering marketplace is not the official upstream")
-    listing = json.loads(command(["codex", "plugin", "list", "--marketplace", name, "--json"], timeout=15))
+    listing = json.loads(command(["codex", "plugin", "list", "--marketplace", name, "--json"], timeout=remaining_time(deadline, 15)))
     installed = [x for x in listing["installed"] if x.get("name") == "compound-engineering" and x.get("enabled") is True]
     if len(installed) != 1:
         raise ValueError("Expected exactly one enabled Compound Engineering installation")
@@ -438,13 +454,14 @@ def codex_ce_installation(home):
     return version, root
 
 
-def verify_ce_bytes(root, revision):
+def verify_ce_bytes(root, revision, deadline):
     """Verify regular package files against official Git blobs, not source HEAD."""
-    tree = json.loads(command(["gh", "api", f"repos/EveryInc/compound-engineering-plugin/git/trees/{revision}?recursive=1", "--hostname", "github.com"]))
+    tree = json.loads(command(["gh", "api", f"repos/EveryInc/compound-engineering-plugin/git/trees/{revision}?recursive=1", "--hostname", "github.com"], timeout=remaining_time(deadline, 8)))
     if not isinstance(tree, dict) or tree.get("truncated") or not tree.get("tree"):
         raise ValueError("Official Compound Engineering tree is incomplete")
     expected = {}
     for row in tree["tree"]:
+        remaining_time(deadline, CE_CHECK_BUDGET)
         path = row["path"]
         if Path(path).is_absolute() or ".." in Path(path).parts:
             raise ValueError("Invalid official package path")
@@ -457,6 +474,7 @@ def verify_ce_bytes(root, revision):
     mismatches = []
     base = root.resolve()
     for path, sha in expected.items():
+        remaining_time(deadline, CE_CHECK_BUDGET)
         file = root / path
         parts = Path(path).parts
         linked = any((root / Path(*parts[:i])).is_symlink() for i in range(1, len(parts) + 1))
@@ -472,6 +490,7 @@ def verify_ce_bytes(root, revision):
             mismatches.append(directory + "/")
             continue
         for file in (root / directory).rglob("*"):
+            remaining_time(deadline, CE_CHECK_BUDGET)
             relative = file.relative_to(root).as_posix()
             if file.is_file() and not file.is_symlink() and file.suffix == ".pyc" and file.parent.name == "__pycache__":
                 continue
@@ -482,10 +501,11 @@ def verify_ce_bytes(root, revision):
 
 def check_ce(client):
     result = {"client": client, "checked_at": stamp(), "status": "unknown"}
+    deadline = time.monotonic() + CE_CHECK_BUDGET
     try:
         if client == "codex":
             home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-            version, installed_root = codex_ce_installation(home)
+            version, installed_root = codex_ce_installation(home, deadline)
             revision = None
         else:
             home = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
@@ -495,12 +515,12 @@ def check_ce(client):
                 raise ValueError("Expected exactly one Compound Engineering installation")
             version, revision = installed[0]["version"], installed[0].get("gitCommitSha")
         result.update(installed_version=version, installed_revision=revision)
-        upstream_revision = command(["gh", "api", "repos/EveryInc/compound-engineering-plugin/commits/main", "--hostname", "github.com", "--jq", ".sha"]).decode().strip()
-        encoded = command(["gh", "api", f"repos/EveryInc/compound-engineering-plugin/contents/plugin.json?ref={upstream_revision}", "--hostname", "github.com", "--jq", ".content"])
+        upstream_revision = command(["gh", "api", "repos/EveryInc/compound-engineering-plugin/commits/main", "--hostname", "github.com", "--jq", ".sha"], timeout=remaining_time(deadline, 8)).decode().strip()
+        encoded = command(["gh", "api", f"repos/EveryInc/compound-engineering-plugin/contents/plugin.json?ref={upstream_revision}", "--hostname", "github.com", "--jq", ".content"], timeout=remaining_time(deadline, 8))
         upstream = json.loads(base64.b64decode(encoded))["version"]
         result.update(upstream_version=upstream, upstream_revision=upstream_revision)
         if client == "codex" and version == upstream:
-            count, mismatches = verify_ce_bytes(installed_root, upstream_revision)
+            count, mismatches = verify_ce_bytes(installed_root, upstream_revision, deadline)
             result.update(verified_files=count, mismatched_files=mismatches,
                           installed_path=str(installed_root), verification_method="official_git_blobs")
             if mismatches:
@@ -512,9 +532,14 @@ def check_ce(client):
             result["status"] = "outdated"
         else:
             result["status"] = judge_freshness(version, revision, upstream, upstream_revision)
+        remaining_time(deadline, CE_CHECK_BUDGET)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
+        result["status"] = "unknown"
         result["error"] = str(error)
-        if isinstance(error, subprocess.TimeoutExpired):
+        if isinstance(error, PreflightTimeout):
+            result["error_kind"] = "preflight_timeout"
+            result["timeout_seconds"] = CE_CHECK_BUDGET
+        elif isinstance(error, subprocess.TimeoutExpired):
             result["error_kind"] = "inventory_timeout" if list(error.cmd[:3]) == ["codex", "plugin", "list"] else "upstream_timeout"
             result["timeout_seconds"] = error.timeout
         elif isinstance(error, TimeoutError):
