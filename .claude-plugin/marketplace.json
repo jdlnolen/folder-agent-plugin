@@ -1,0 +1,17 @@
+{
+  "name": "jdlnolen-folder-agent",
+  "owner": {
+    "name": "jdlnolen"
+  },
+  "metadata": {
+    "description": "Focused agent workflows and project continuity."
+  },
+  "plugins": [
+    {
+      "name": "folder-agent",
+      "source": "./plugins/folder-agent",
+      "description": "Focused task context, durable project knowledge, and verified fresh-chat handoffs.",
+      "version": "0.1.4"
+    }
+  ]
+}

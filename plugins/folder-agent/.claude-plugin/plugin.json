@@ -1,0 +1,10 @@
+{
+  "name": "folder-agent",
+  "version": "0.1.4",
+  "description": "Focused task context, durable project knowledge, and verified fresh-chat handoffs.",
+  "author": {
+    "name": "jdlnolen"
+  },
+  "license": "MIT",
+  "skills": "./skills/"
+}

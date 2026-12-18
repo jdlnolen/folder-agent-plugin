@@ -1,0 +1,6 @@
+interface:
+  display_name: "Folder Agent"
+  short_description: "Focused context and verified fresh-chat handoffs"
+  default_prompt: "Use $folder-agent to set up this project's context and prepare focused task briefs and handoffs."
+policy:
+  allow_implicit_invocation: true

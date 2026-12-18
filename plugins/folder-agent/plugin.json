@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "folder-agent",
+  "version": "0.1.4",
+  "description": "Focused task context, durable project knowledge, and verified fresh-chat handoffs.",
+  "author": {
+    "name": "jdlnolen"
+  },
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "handoff",
+    "compound-engineering"
+  ],
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/codex.json",
+      "interface": {
+        "displayName": "Folder Agent",
+        "shortDescription": "Fresh chats backed by durable project context",
+        "longDescription": "Maintain a focused project context, record task evidence, prepare fresh-chat handoffs, and check Compound Engineering freshness.",
+        "developerName": "jdlnolen",
+        "category": "Productivity"
+      }
+    }
+  }
+}
